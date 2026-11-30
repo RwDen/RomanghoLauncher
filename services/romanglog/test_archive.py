@@ -22,6 +22,18 @@ class ArchiveTests(unittest.TestCase):
   day=dt.datetime.now(KST).date().isoformat();self.put(day+'-1.log.gz',lines);(self.r/'logs/latest.log').unlink();scan(self.r,self.c);self.assertEqual(len(self.rows()),2)
   self.c.close();self.c=connect(self.r/'db.sqlite3');scan(self.r,self.c);self.assertEqual(len(self.rows()),2)
   self.put('latest.log',['[02:00:00] [Server thread/INFO]: <시험> two']);p=self.r/'logs/latest.log';p.write_bytes(p.read_bytes()+b'[02:01:00] [Server thread/INFO]: <');scan(self.r,self.c);self.assertEqual(len(self.rows()),3)
+ def test_identical_rotated_segments_and_nickname_change(self):
+  day=dt.datetime.now(KST).date().isoformat()
+  lines=['[08:00:00] [Server thread/INFO]: <시험> repeated']
+  self.put('latest.log',lines);scan(self.r,self.c)
+  self.put(day+'-1.log.gz',lines);self.put('latest.log',lines);scan(self.r,self.c)
+  self.put(day+'-2.log.gz',lines);(self.r/'logs/latest.log').unlink()
+  (self.r/'world/romangho-profile/profiles.json').write_text(json.dumps({'players':{U:'다른이름'}}))
+  self.put('latest.log',['[08:00:01] [Server thread/INFO]: <다른이름> hello'])
+  scan(self.r,self.c);scan(self.r,self.c)
+  rows=self.rows()
+  self.assertEqual([row['name'] for row in rows],['시험','시험','다른이름'])
+  self.assertEqual({row['uuid'] for row in rows},{U})
  def test_midnight_and_start(self):
   self.put('2026-11-28-1.log.gz',['[23:59:59] [Server thread/INFO]: <시험> excluded']);self.put('2026-11-29-1.log.gz',['[00:00:00] [Server thread/INFO]: <시험> included']);scan(self.r,self.c);self.assertEqual(len(self.rows()),1)
  def test_rewrite_is_fail_closed(self):

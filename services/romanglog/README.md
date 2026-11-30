@@ -48,3 +48,8 @@ python service.py --server /path/to/production/server --data /path/to/romanglog/
 로망호의 공개 채팅과 접속·퇴장, 주요 사건은 ‘로망호 대화록’에 기록·보관됩니다. 귓속말과 로망폰 개인 메시지는 수집하지 않습니다. 기록은 https://rw-den.vercel.app/romanglog/ 에서 확인할 수 있습니다.
 
 이 안내는 웹 하단에도 표시한다. 운영자 대신 Discord 등에 메시지를 전송하지 않는다.
+
+## 증분 조회와 복원
+기존 events 행을 보존하며 arrival에 조회 순번을 부여한다. 새 기록과 순번은 하나의 SQLite 트랜잭션으로 저장된다. 날짜별 v2 커서는 서비스 기동 세대와 조회 순번을 담는다. 복원 시 서비스를 중지하고 DB를 복원한 뒤 재기동한다. 세대가 바뀌거나 구형 커서를 받으면 API는 reset=true와 첫 페이지를 반환한다. 웹은 ID로 중복을 제거하고 발생 시각과 ID 순서로 표시한다. 로그의 날짜·회전 번호에 소스를 연결하고 원래 줄 번호를 보존하므로 동일 초의 반복 발언도 별도로 저장된다.
+
+검증 명령은 python -m unittest -v test_archive test_incremental 및 python test_service.py 이다.

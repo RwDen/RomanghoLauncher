@@ -33,6 +33,18 @@ def connect(path):
     CREATE TABLE IF NOT EXISTS aliases(name TEXT,uuid TEXT,PRIMARY KEY(name,uuid));
     CREATE TABLE IF NOT EXISTS omissions(id TEXT PRIMARY KEY,reason TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS file_cache(path TEXT PRIMARY KEY,signature TEXT NOT NULL);''')
+    # DDL, historical positions and the insert trigger become visible together.
+    with c:
+        c.execute('BEGIN IMMEDIATE')
+        if not c.execute("SELECT 1 FROM sqlite_master WHERE name='arrival'").fetchone():
+            c.execute('CREATE TABLE arrival(seq INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, event_id TEXT NOT NULL UNIQUE REFERENCES events(id))')
+            c.execute('CREATE INDEX arrival_day ON arrival(day,seq)')
+            c.execute('INSERT INTO arrival(day,event_id) SELECT day,id FROM events ORDER BY rowid')
+            c.execute("""CREATE TRIGGER record_arrival AFTER INSERT ON events BEGIN
+                INSERT INTO arrival(day,event_id) VALUES(NEW.day,NEW.id); END""")
+            c.execute('CREATE TABLE segments(day TEXT, slot INTEGER, source TEXT UNIQUE NOT NULL, PRIMARY KEY(day,slot))')
+            # Bind historical source IDs to rotated filenames on the first pass.
+            c.execute('DELETE FROM file_cache')
     return c
 
 def load_names(server,c):
@@ -79,19 +91,42 @@ def scan(server,c,now=None):
     with c:
         names,profiles=load_names(server,c)
         count=0
-        for day,_,p in sorted(files):
+        slots={}
+        for record in c.execute('SELECT path FROM file_cache'):
+            rotated=re.fullmatch(r'(\d{4}-\d{2}-\d{2})-(\d+)\.log\.gz',record[0])
+            if rotated:
+                slots[rotated[1]]=max(slots.get(rotated[1],0),int(rotated[2]))
+        for day,number,p in sorted(files):
+            if p.name!='latest.log':
+                slots[day]=max(slots.get(day,0),number)
             if day<START:continue
             st=p.stat();signature=f'{st.st_size}:{st.st_mtime_ns}:{st.st_ctime_ns}'
+            if p.name=='latest.log' and dt.datetime.fromtimestamp(st.st_mtime,KST).date().isoformat()!=day:
+                raise ValueError('rotation_in_progress')
+            slot=slots.get(day,0)+1 if p.name=='latest.log' else number
+            signature+=f':{slot}'
             cached=c.execute('SELECT signature FROM file_cache WHERE path=?',(p.name,)).fetchone()
             if cached and cached[0]==signature:continue
             raw=gzip.open(p,'rb').read() if p.suffix=='.gz' else p.read_bytes()
+            if p.stat().st_ino!=st.st_ino:
+                raise ValueError('rotation_in_progress')
             # An unfinished UTF-8 line is retried next pass, not guessed or replaced.
             raw=raw[:raw.rfind(b'\n')+1]
             lines=raw.decode('utf-8').splitlines()
             if not lines:continue
-            # Log4j daily rotation preserves the first line and order. Restart
-            # segments have distinct first timestamps; conflicts fail closed.
-            sid=hashlib.sha256((day+'\n'+lines[0]).encode()).hexdigest()
+            # latest becomes the next dated Log4j segment on rotation.
+            bound=c.execute('SELECT source FROM segments WHERE day=? AND slot=?',(day,slot)).fetchone()
+            if bound:
+                sid=bound[0]
+            else:
+                legacy=hashlib.sha256((day+'\n'+lines[0]).encode()).hexdigest()
+                old_prefix=c.execute('SELECT lines,digest FROM sources WHERE id=?',(legacy,)).fetchone()
+                claimed=c.execute('SELECT 1 FROM segments WHERE source=?',(legacy,)).fetchone()
+                if not claimed and (not old_prefix or hashlib.sha256('\n'.join(lines[:old_prefix[0]]).encode()).hexdigest()==old_prefix[1]):
+                    sid=legacy
+                else:
+                    sid=hashlib.sha256(f'segment:{day}:{slot}'.encode()).hexdigest()
+                c.execute('INSERT INTO segments VALUES (?,?,?)',(day,slot,sid))
             old=c.execute('SELECT * FROM sources WHERE id=?',(sid,)).fetchone()
             if old:
                 prefix='\n'.join(lines[:old['lines']]).encode()
@@ -124,6 +159,9 @@ def scan(server,c,now=None):
             if not unresolved:
                 c.execute('INSERT OR REPLACE INTO sources VALUES (?,?,?)',(sid,digest,len(lines)))
                 c.execute('INSERT OR REPLACE INTO file_cache VALUES (?,?)',(p.name,signature))
+        archived_now={p.name for p in (server/'logs').iterdir() if re.fullmatch(r'\d{4}-\d{2}-\d{2}-\d+\.log\.gz',p.name) and p.name[:10]>=START}
+        if archived_now!={p.name for _,_,p in files if p.suffix=='.gz'}:
+            raise ValueError('rotation_in_progress')
         c.execute('INSERT OR REPLACE INTO meta VALUES (?,?)',('lastScan',now.isoformat()))
         return count
 

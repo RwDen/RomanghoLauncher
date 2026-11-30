@@ -20,7 +20,7 @@ def main():
    p.terminate();p.wait();raise AssertionError('start failure')
   p=start()
   try:
-   assert len(get('/events?date='+day)['events'])==1
+   initial=get('/events?date='+day);assert len(initial['events'])==1
    with log.open('a',encoding='utf-8') as f:
     for i in range(230):f.write(f'[00:01:{i%60:02d}] [Server thread/INFO]: <시험> message {i}\n')
    time.sleep(5.5)
@@ -33,8 +33,18 @@ def main():
    try:urllib.request.urlopen(urllib.request.Request(f'http://127.0.0.1:{port}/events',data=b'forged'));raise AssertionError('write allowed')
    except urllib.error.HTTPError as e:assert e.code==405
   finally:p.terminate();p.wait()
+  try:get('/health');raise AssertionError('expected connection failure')
+  except urllib.error.URLError:pass
+  with log.open('a',encoding='utf-8') as f:
+   f.write('[00:00:00] [Server thread/INFO]: <시험> offline arrival\n')
   p=start()
-  try:assert len(get('/events?date='+day)['events'])==200
+  try:
+   recovered=get('/events?date='+day+'&after='+urllib.parse.quote(second['cursor']))
+   assert recovered['reset'] and recovered['more']
+   tail=get('/events?date='+day+'&after='+urllib.parse.quote(recovered['cursor']))
+   rows=recovered['events']+tail['events']
+   assert len(rows)==len({e['id'] for e in rows})==232
+   assert any(e['text']=='offline arrival' for e in rows)
   finally:p.terminate();p.wait()
   print(json.dumps({'http_readonly':True,'pagination':231,'duplicates':0,'collector_new_event':True,'restart_persistence':True,'invalid_requests_rejected':True,'production_test_records':0}))
 if __name__=='__main__':main()

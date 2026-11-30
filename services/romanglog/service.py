@@ -4,6 +4,28 @@ from pathlib import Path
 from contextlib import closing
 from archive import KST,START,connect,scan,backup
 
+def event_page(con,day,after,epoch):
+    position=0
+    reset=False
+    if after:
+        match=re.fullmatch(r'v2:([0-9a-f]{32}):(\d{4}-\d{2}-\d{2}):(\d{1,19})',after)
+        if match:
+            position=int(match[3])
+            reset=match[1]!=epoch or match[2]!=day or position>2**63-1
+        elif re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+09:00\|[a-f0-9]{64}',after):
+            reset=True
+        else:
+            raise ValueError('cursor')
+    if reset:
+        position=0
+    rows=[dict(row) for row in con.execute("""SELECT a.seq,e.id,e.at,e.kind,e.uuid,e.name,e.text
+        FROM arrival a JOIN events e ON e.id=a.event_id
+        WHERE a.day=? AND a.seq>? ORDER BY a.seq LIMIT 201""",(day,position))]
+    page=rows[:200]
+    for row in page:
+        position=row.pop('seq')
+    return {'events':page,'more':len(rows)>200,'reset':reset,'cursor':f'v2:{epoch}:{day}:{position}'}
+
 def main():
     ap=argparse.ArgumentParser();ap.add_argument('--server',required=True);ap.add_argument('--data',required=True);ap.add_argument('--port',type=int,default=18764);ap.add_argument('--once',action='store_true');args=ap.parse_args()
     root=Path(args.data);root.mkdir(parents=True,exist_ok=True);db=root/'archive.sqlite3'
@@ -11,6 +33,7 @@ def main():
     if args.once:
         print(json.dumps({'counts':[dict(r) for r in c.execute('SELECT day,kind,count(*) count FROM events GROUP BY day,kind')],'omissions':[dict(r) for r in c.execute('SELECT reason,count(*) count FROM omissions GROUP BY reason')]},ensure_ascii=False));return
     c.close()
+    epoch=os.urandom(16).hex()  # A restored DB is reopened by restarting this service.
     state={'error':False};lock=threading.Lock()
     def collector():
         conn=connect(db);last_backup=0
@@ -43,13 +66,10 @@ def main():
                     q=urllib.parse.parse_qs(u.query);day=q.get('date',[dt.datetime.now(KST).date().isoformat()])[0];date=dt.date.fromisoformat(day)
                     if date.isoformat()!=day or day<START or date>dt.datetime.now(KST).date():raise ValueError()
                     after=q.get('after',[''])[0]
-                    if after and not re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+09:00\|[a-f0-9]{64}',after):raise ValueError()
-                    stamp,eid=after.split('|') if after else ('','')
                     with closing(readonly()) as con:
-                        rows=[dict(r) for r in con.execute('SELECT id,at,kind,uuid,name,text FROM events WHERE day=? AND (at>? OR (at=? AND id>?)) ORDER BY at,id LIMIT 201',(day,stamp,stamp,eid))]
+                        page=event_page(con,day,after,epoch)
                         last=con.execute("SELECT value FROM meta WHERE key='lastScan'").fetchone()
-                    more=len(rows)>200;rows=rows[:200]
-                    return self.reply(200,{'date':day,'today':dt.datetime.now(KST).date().isoformat(),'start':START,'events':rows,'more':more,'cursor':rows[-1]['at']+'|'+rows[-1]['id'] if rows else after,'lastScan':last[0] if last else None,'healthy':not state['error']})
+                    return self.reply(200,{**page,'date':day,'today':dt.datetime.now(KST).date().isoformat(),'start':START,'lastScan':last[0] if last else None,'healthy':not state['error']})
                 m=re.fullmatch(r'/skin/([a-f0-9-]{36})\.png',u.path)
                 if m:
                     ident=m[1]

@@ -16,7 +16,21 @@ function renderEvent(e,previous){
  const phrases={join:'님이 접속했습니다.',leave:'님이 퇴장했습니다.',advancement:'님이 발전과제를 달성했습니다 · ',death:'님의 모험에 위기가 찾아왔습니다 · ',anomaly:'님에게 이상현상이 발생했습니다 · '};
  row.append(node('span','symbol',({join:'↳',leave:'↗',advancement:'✧',anomaly:'✦',death:'◇'})[e.kind]||'·'),stamp,node('span','',e.name+' '+phrases[e.kind]+(special?e.text:'')));return row;
 }
-function append(rows){const frag=document.createDocumentFragment();for(const e of rows){if(ids.has(e.id))continue;frag.append(renderEvent(e,events.at(-1)));ids.add(e.id);events.push(e);} $('timeline').append(frag);$('count').textContent=events.length?events.length+'개의 기록':'';$('empty').hidden=events.length>0;}
+function compare(a,b){return a.at.localeCompare(b.at)||a.id.localeCompare(b.id);}
+function append(rows){
+ const timeline=$('timeline');
+ for(const e of rows){
+  if(ids.has(e.id))continue;
+  let lo=0,hi=events.length;
+  while(lo<hi){const mid=(lo+hi)>>>1;if(compare(events[mid],e)<0)lo=mid+1;else hi=mid;}
+  const next=timeline.children[lo];
+  timeline.insertBefore(renderEvent(e,events[lo-1]),next||null);
+  if(next)next.replaceWith(renderEvent(events[lo],e));
+  events.splice(lo,0,e);ids.add(e.id);
+ }
+ $('count').textContent=events.length?events.length+'개의 기록':'';
+ $('empty').hidden=events.length>0;
+}
 async function load(reset=false){
  const token=reset?++generation:generation;if(!reset&&busy)return;busy=true;
  const oldDay=day;let initial=reset,wasBottom=nearBottom();
@@ -25,6 +39,7 @@ async function load(reset=false){
   let more=true,newTotal=0;
   while(more){
    const res=await fetch(API+'/events?date='+day+(cursor?'&after='+encodeURIComponent(cursor):''),{cache:'no-store',signal:AbortSignal.timeout(12000)});if(!res.ok)throw Error('unavailable');const data=await res.json();if(token!==generation||oldDay!==day)return;
+   if(data.reset){events=[];ids.clear();pending=0;newTotal=0;$('timeline').replaceChildren();$('latest').hidden=true;}
    today=data.today;navigation();append(data.events);newTotal+=data.events.length;cursor=data.cursor;more=data.more;
    const stale=!data.lastScan||Date.now()-new Date(data.lastScan)>30000;
    $('live').classList.toggle('offline',!data.healthy||stale);$('live').replaceChildren(node('i'),document.createTextNode(data.healthy&&!stale?'새 이야기를 받고 있어요':'연결 복구를 기다리고 있어요'));
