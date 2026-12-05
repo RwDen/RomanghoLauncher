@@ -1,0 +1,13 @@
+44ad0acace5de7d3ce4495bdfa4892afc8cc1254c3d0abcdf8ff1aa08b87faab  Romangho-client-1.4.8.mrpack
+f546ad61f02c84ff88f7e4c18168a74fab01e62ff029497a6452c3794bc9887c  Romangho-overrides-1.4.8.zip
+8d14ff4ab8af88f40a607082e3925bf5c3b5a60a2c9ae8ca64c775c29f7027e9  folio_finish-1.4.8-review.14.jar
+6d5376a1d868e96001c7ee3e6a50e553816bb56706f0fb2e88d87d93c2ea4452  folio_placement-1.1.2-review.1.jar
+185d89b6084b08e223eb5e40c20d90753288d6bb36f82d75be7592df32dccafc  folio_services-1.1.4-review.8.jar
+4e01e4de7fb14bb317d86cf2a19c158398cbf3ad3c2ed16635ec59f3cbcbad4a  folio_tooltips-1.1.2-review.2.jar
+c1ca1eed2291a3e4fe50ec00569bddd685fd36c7207f3b9badfa9fd3c9a1c6fb  folio_workstations-1.1.2-review.2.jar
+757565309599797d0c3dd5ae812f3af15012165ee3fbed90e1e0455d6cbebb08  guild_folio_hud-1.1.2-review.6.jar
+2b13b9265ef53c074d68ef2f76d1df0729df477133c7178f14143e6f250c28a5  guild_folio_list-1.1.3-review.7.jar
+56267ad494289b2cc8c9885d682d578bef5fcf7bf3a5316a6036caefbfc74da5  guild_folio_storage-1.1.2-review.1.jar
+56d620a3be2c16963cd70759e524ac1d83dada4e2659874c76254e79ea76e8b3  guild_folio_workshop-1.1.2-review.1.jar
+d070201089c752af1cca7561ca8cdc01ab015c6bf8dfe2b927dc8f47a41d342d  romangho-backpack-actions-1.1.2-review.6.jar
+5e1cd24a93ca296f07119002bf080b4b6a4e01e031f6d1efa1d0f89fafe50b3f  stable.json
